@@ -14,11 +14,31 @@ export {
   healthProfileSectionSchema,
   healthProfileUpdateSchema,
 } from "./health-profile.ts";
+export {
+  mealTypeSchema,
+  mealSourceSchema,
+  mealItemProvenanceSchema,
+  nutrientsSchema,
+  mealFoodItemCreateSchema,
+  mealLogCreateSchema,
+  mealLogUpdateSchema,
+  mealFoodItemResponseSchema,
+  mealLogResponseSchema,
+  mealListQuerySchema,
+  deleteMealLogSchema,
+} from "./nutrition.ts";
 export type {
-  HealthProfile,
-  HealthProfileSection,
-  HealthProfileUpdate,
-} from "./health-profile.ts";
+  MealType,
+  MealSource,
+  MealItemProvenance,
+  Nutrients,
+  MealFoodItemCreate,
+  MealFoodItemResponse,
+  MealLogCreate,
+  MealLogUpdate,
+  MealLogResponse,
+  MealListQuery,
+} from "./nutrition.ts";
 export {
   trackingRecordKindSchema,
   trackingSourceSchema,

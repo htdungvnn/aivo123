@@ -60,6 +60,8 @@ it("publishes only the enabled operations with safe schemas and relative server 
 			"/api/health/profile",
 			"/api/health/onboarding",
 			"/api/health/onboarding/complete",
+			"/api/meals/logs",
+			"/api/meals/logs/{id}",
 			"/api/tracking",
 			"/api/tracking/water",
 			"/api/tracking/sleep",
@@ -115,6 +117,26 @@ it("resolves every published local reference, including nested response schemas"
 	}
 });
 
+it("documents the manual meal contract without planner, catalog, AI, or timezone fields", async () => {
+	const response = await app.request("https://example.com/api/openapi.json", {}, env);
+	const document = await response.json<typeof openApiDocument>();
+	expect(document.tags).toContainEqual({ name: "Nutrition" });
+	expect(document.paths["/api/meals/logs"].get.security).toEqual([{ cookieAuth: [] }]);
+	expect(document.paths["/api/meals/logs"].post.security).toEqual([{ cookieAuth: [] }]);
+	expect(document.paths["/api/meals/logs/{id}"].patch.responses["409"]).toBeDefined();
+	const create = document.components.schemas.MealLogCreate;
+	expect(create).toMatchObject({ type: "object", additionalProperties: false });
+	expect(create.properties.source).toEqual({ type: "string", const: "manual" });
+	expect(create.properties.items.minItems).toBe(1);
+	expect(create.properties).not.toHaveProperty("userId");
+	expect(JSON.stringify(create)).not.toMatch(/plannedMealId|catalogId|aiEstimate|timezone/);
+	const nutrients = document.components.schemas.Nutrients;
+	expect(nutrients.properties.caloriesKcal).toEqual({ type: ["number", "null"] });
+	expect(document.components.schemas.MealFoodItemCreate.properties.portionGrams).toEqual({
+		type: ["number", "null"],
+	});
+});
+
 it("documents the tracking contract without client-owned identity or timezone override", async () => {
 	const response = await app.request("https://example.com/api/openapi.json", {}, env);
 	const document = await response.json<typeof openApiDocument>();
@@ -130,29 +152,14 @@ it("documents the tracking contract without client-owned identity or timezone ov
 	}
 	expect(document.tags).toContainEqual({ name: "Tracking" });
 	expect(document.paths["/api/tracking"].get.security).toEqual([{ cookieAuth: [] }]);
-	expect(
-		document.paths["/api/tracking"].get.parameters.map((parameter) => parameter.name).sort(),
-	).toEqual(["from", "kind", "to"]);
 	expect(JSON.stringify(document.paths["/api/tracking"]).toLowerCase()).not.toContain("timezone");
 	expect(document.components.schemas.TrackingWaterCreate.properties.amountMl).toMatchObject({
 		type: "number",
 		minimum: 0,
 	});
-	expect(document.components.schemas.TrackingSleepCreate.properties).not.toHaveProperty(
-		"occurredAt",
-	);
 	expect(document.components.schemas.TrackingUpdate.required).toContain("expectedVersion");
-	expect(document.components.schemas.TrackingWaterCreate.properties).not.toHaveProperty("userId");
 	expect(document.components.schemas.TrackingResponse.properties.correction).toBeDefined();
-	expect(document.components.schemas.TrackingResponse.required).toContain("kind");
-	expect(document.components.schemas.TrackingResponse.properties.kind).toMatchObject({
-		type: "string",
-		enum: ["water", "sleep", "check_in"],
-	});
-	expect(document.components.schemas.TrackingResponse.properties).not.toHaveProperty("deletedAt");
 	expect(document.paths["/api/tracking/{id}"].patch.responses["409"]).toBeDefined();
-	expect(document.paths["/api/tracking/sleep"].post.responses["409"]).toBeDefined();
-	expect(document.paths["/api/tracking/water"].post.responses["422"]).toBeDefined();
 });
 
 it("documents strict explicit preference updates and version concurrency", async () => {

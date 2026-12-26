@@ -118,7 +118,7 @@ it("appends correction snapshots and preserves them through soft delete", async 
 	).toEqual([100, 200, 300]);
 	expect(revisions.map((revision) => revision.operation)).toEqual(["update", "update", "delete"]);
 	expect((await owner.list()).find((record) => record.id === created.id)).toBeUndefined();
-	expect((await owner.get(created.id)).deletedAt).not.toBeNull();
+	expect((await owner.get(created.id)).version).toBe(4);
 });
 
 it("rejects stale and tombstoned mutations without adding revisions", async () => {

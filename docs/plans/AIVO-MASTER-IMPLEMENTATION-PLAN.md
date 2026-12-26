@@ -408,6 +408,8 @@ Later-phase D09/D10/D13/D14/D15 activation decisions remain in the existing bloc
 
 **Produces:** confirmed meal logs/items, nullable nutrients and daily/trend read models.
 
+**2026-12-27 implementation checkpoint:** Manual confirmed meal CRUD/API primitives are implemented on branch `feat/t08-manual-nutrition-core` as uncommitted work: strict shared DTOs, D1 meal/item/revision tables, verified-session owner routes, UTC `consumedAt`, server timestamps, optimistic concurrency, append-only revisions, soft-delete tombstones and OpenAPI publication. Concurrent update/delete regression coverage now verifies one winner, one `VERSION_CONFLICT`, no duplicate revisions and no item replacement side effects; a unique `(user_id, meal_id, source_version, operation)` revision index makes the mutation batch rollback on competing writes. Verification: contracts 19/19, API 49/49, API worker/type/lint/format check PASS, contract compatibility PASS, workspace check-types/lint/build PASS, `git diff --check` PASS. Daily/trend summaries, Planner reconciliation, targets, percentages, AI/catalog provenance expansion, device verification and production migration remain out of scope and unverified.
+
 - [ ] Implement manual create/edit/delete with canonical units, per-field unknowns, source and completeness metadata.
 - [ ] Keep planned meals and confirmed meals separate; no total derived from missing values and no forced 4/4/9 calories.
 - [ ] Add Mobile Meal and Web Nutrition slices before photo/voice AI; test retry/idempotency and owner summaries.

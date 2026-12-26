@@ -44,6 +44,187 @@ const explicitPreference = [
 	{ required: ["timezone"] },
 ] as const;
 
+const nutritionInstant = { type: "string", format: "date-time" } as const;
+const nutritionErrors = {
+	"401": jsonResponse("Verified session required.", "Error"),
+	"404": jsonResponse("Meal log not found.", "Error"),
+	"409": jsonResponse("Version conflict.", "Error"),
+	"422": jsonResponse("Invalid meal log values.", "Error"),
+	...failureResponses,
+};
+const nutritionPaths = {
+	"/api/meals/logs": {
+		get: {
+			tags: ["Nutrition"],
+			operationId: "listMealLogs",
+			summary: "List manual meal logs",
+			security: [{ cookieAuth: [] }],
+			parameters: [
+				{
+					name: "mealType",
+					in: "query",
+					schema: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack", "other"] },
+				},
+				{ name: "from", in: "query", schema: nutritionInstant },
+				{ name: "to", in: "query", schema: nutritionInstant },
+			],
+			responses: {
+				"200": jsonResponse("Owner-scoped meal logs.", "MealLogListResponse"),
+				...nutritionErrors,
+			},
+		},
+		post: {
+			tags: ["Nutrition"],
+			operationId: "createMealLog",
+			summary: "Create a manual meal log",
+			security: [{ cookieAuth: [] }],
+			requestBody: requestBody("MealLogCreate"),
+			responses: {
+				"201": jsonResponse("Created meal log.", "MealLogResponse"),
+				...nutritionErrors,
+			},
+		},
+	},
+	"/api/meals/logs/{id}": {
+		patch: {
+			tags: ["Nutrition"],
+			operationId: "updateMealLog",
+			summary: "Replace a manual meal log",
+			security: [{ cookieAuth: [] }],
+			parameters: [
+				{ name: "id", in: "path", required: true, schema: { type: "string", minLength: 1 } },
+			],
+			requestBody: requestBody("MealLogUpdate"),
+			responses: {
+				"200": jsonResponse("Updated meal log.", "MealLogResponse"),
+				...nutritionErrors,
+			},
+		},
+		delete: {
+			tags: ["Nutrition"],
+			operationId: "deleteMealLog",
+			summary: "Soft-delete a manual meal log",
+			security: [{ cookieAuth: [] }],
+			parameters: [
+				{ name: "id", in: "path", required: true, schema: { type: "string", minLength: 1 } },
+			],
+			requestBody: requestBody("MealLogDelete"),
+			responses: { "204": { description: "Tombstone recorded." }, ...nutritionErrors },
+		},
+	},
+} as const;
+const nutritionSchemas = {
+	Nutrients: {
+		type: "object",
+		additionalProperties: false,
+		required: ["caloriesKcal", "proteinG", "carbsG", "fatG"],
+		properties: {
+			caloriesKcal: { type: ["number", "null"] },
+			proteinG: { type: ["number", "null"] },
+			carbsG: { type: ["number", "null"] },
+			fatG: { type: ["number", "null"] },
+		},
+	},
+	MealFoodItemCreate: {
+		type: "object",
+		additionalProperties: false,
+		required: ["name", "portionGrams", "nutrients", "provenance"],
+		properties: {
+			name: { type: "string", minLength: 1 },
+			portionGrams: { type: ["number", "null"] },
+			servingDescription: { type: ["string", "null"] },
+			nutrients: schema("Nutrients"),
+			provenance: { type: "string", const: "user_entered" },
+		},
+	},
+	MealFoodItemResponse: {
+		allOf: [
+			schema("MealFoodItemCreate"),
+			{ type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 } } },
+		],
+	},
+	MealLogCreate: {
+		type: "object",
+		additionalProperties: false,
+		required: ["consumedAt", "mealType", "items", "source"],
+		properties: {
+			consumedAt: nutritionInstant,
+			mealType: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack", "other"] },
+			items: { type: "array", minItems: 1, items: schema("MealFoodItemCreate") },
+			source: { type: "string", const: "manual" },
+		},
+	},
+	MealLogUpdate: {
+		allOf: [
+			schema("MealLogCreate"),
+			{
+				type: "object",
+				required: ["id", "expectedVersion"],
+				properties: {
+					id: { type: "string" },
+					expectedVersion: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+				},
+			},
+		],
+	},
+	MealLogDelete: {
+		type: "object",
+		additionalProperties: false,
+		required: ["expectedVersion"],
+		properties: {
+			expectedVersion: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+		},
+	},
+	MealLogResponse: {
+		type: "object",
+		additionalProperties: false,
+		required: [
+			"id",
+			"consumedAt",
+			"recordedAt",
+			"createdAt",
+			"updatedAt",
+			"mealType",
+			"source",
+			"items",
+			"version",
+			"correction",
+		],
+		properties: {
+			id: { type: "string" },
+			consumedAt: nutritionInstant,
+			recordedAt: nutritionInstant,
+			createdAt: nutritionInstant,
+			updatedAt: nutritionInstant,
+			mealType: { type: "string" },
+			source: { type: "string", const: "manual" },
+			items: { type: "array", items: schema("MealFoodItemResponse") },
+			version: { type: "integer", minimum: 1 },
+			correction: { type: ["object", "null"] },
+		},
+	},
+	MealLogListResponse: {
+		type: "object",
+		additionalProperties: false,
+		required: ["records"],
+		properties: {
+			records: {
+				type: "array",
+				items: {
+					allOf: [
+						schema("MealLogResponse"),
+						{
+							type: "object",
+							required: ["reportingDate"],
+							properties: { reportingDate: { type: "string", format: "date" } },
+						},
+					],
+				},
+			},
+		},
+	},
+} as const;
+
 const trackingInstant = { type: "string", format: "date-time" } as const;
 const trackingErrorResponses = {
 	"401": jsonResponse("Verified session required.", "Error"),
@@ -269,9 +450,11 @@ export const openApiDocument = {
 		{ name: "Authentication" },
 		{ name: "Onboarding" },
 		{ name: "Preferences" },
+		{ name: "Nutrition" },
 		{ name: "Tracking" },
 	],
 	paths: {
+		...nutritionPaths,
 		...trackingPaths,
 		"/api/preferences": {
 			get: {
@@ -489,6 +672,7 @@ export const openApiDocument = {
 			},
 		},
 		schemas: {
+			...nutritionSchemas,
 			...trackingSchemas,
 			PreferencesUpdate: {
 				type: "object",

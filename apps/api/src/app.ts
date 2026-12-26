@@ -5,6 +5,7 @@ import { createDocsRoutes } from "./docs/routes";
 import { createPreferencesRoutes } from "./domains/preferences";
 import { createHealthProfileRoutes } from "./domains/health-profile";
 import { createHealthOnboardingRoutes } from "./domains/health-onboarding";
+import { createNutritionRoutes } from "./domains/nutrition";
 import { createTrackingRoutes } from "./domains/tracking";
 import { ApplicationHttpError, applicationErrorResponse } from "./http/errors";
 
@@ -166,6 +167,7 @@ export function createApp() {
 	app.route("/api", createPreferencesRoutes());
 	app.route("/api", createHealthProfileRoutes());
 	app.route("/api", createHealthOnboardingRoutes());
+	app.route("/api", createNutritionRoutes());
 	app.route("/api", createTrackingRoutes());
 	return app;
 }
