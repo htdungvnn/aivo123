@@ -60,6 +60,8 @@ it("publishes only the enabled operations with safe schemas and relative server 
 			"/api/health/profile",
 			"/api/health/onboarding",
 			"/api/health/onboarding/complete",
+			"/api/meals/logs",
+			"/api/meals/logs/{id}",
 		].sort(),
 	);
 	expect(document.paths["/api/preferences"].get.security).toEqual([{ cookieAuth: [] }]);
@@ -108,6 +110,26 @@ it("resolves every published local reference, including nested response schemas"
 		}
 		expect(target, `Unresolved reference: ${reference}`).toBeDefined();
 	}
+});
+
+it("documents the manual meal contract without planner, catalog, AI, or timezone fields", async () => {
+	const response = await app.request("https://example.com/api/openapi.json", {}, env);
+	const document = await response.json<typeof openApiDocument>();
+	expect(document.tags).toContainEqual({ name: "Nutrition" });
+	expect(document.paths["/api/meals/logs"].get.security).toEqual([{ cookieAuth: [] }]);
+	expect(document.paths["/api/meals/logs"].post.security).toEqual([{ cookieAuth: [] }]);
+	expect(document.paths["/api/meals/logs/{id}"].patch.responses["409"]).toBeDefined();
+	const create = document.components.schemas.MealLogCreate;
+	expect(create).toMatchObject({ type: "object", additionalProperties: false });
+	expect(create.properties.source).toEqual({ type: "string", const: "manual" });
+	expect(create.properties.items.minItems).toBe(1);
+	expect(create.properties).not.toHaveProperty("userId");
+	expect(JSON.stringify(create)).not.toMatch(/plannedMealId|catalogId|aiEstimate|timezone/);
+	const nutrients = document.components.schemas.Nutrients;
+	expect(nutrients.properties.caloriesKcal).toEqual({ type: ["number", "null"] });
+	expect(document.components.schemas.MealFoodItemCreate.properties.portionGrams).toEqual({
+		type: ["number", "null"],
+	});
 });
 
 it("documents strict explicit preference updates and version concurrency", async () => {
