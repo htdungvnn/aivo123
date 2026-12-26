@@ -15,19 +15,32 @@ import {
   type Identity,
 } from "@aivo/auth-core";
 import { apiURL, authClient, authConfigured } from "./client";
+import { accountDataScope } from "./account-data";
 import aivoLogo from "../assets/aivo-logo.svg";
 
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({
+  children,
+  accountContent,
+}: {
+  children: ReactNode;
+  accountContent?: (identity: Identity) => ReactNode;
+}) {
   if (!authConfigured)
     return (
       <AuthCard>
         <OTPForm disabledReason="Sign-in is not configured yet. Configure a valid HTTPS API origin to enable email codes." />
       </AuthCard>
     );
-  return <SessionGate>{children}</SessionGate>;
+  return <SessionGate accountContent={accountContent}>{children}</SessionGate>;
 }
 
-function SessionGate({ children }: { children: ReactNode }) {
+function SessionGate({
+  children,
+  accountContent,
+}: {
+  children: ReactNode;
+  accountContent?: (identity: Identity) => ReactNode;
+}) {
   const session = authClient.useSession();
   const [identityState, setIdentityState] = useState<{
     key: string;
@@ -48,6 +61,10 @@ function SessionGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   useEffect(() => {
+    accountDataScope.clear();
+    return () => accountDataScope.clear();
+  }, [sessionId]);
+  useEffect(() => {
     const controller = new AbortController();
     if (!sessionId) return;
     fetch(`${apiURL}/api/auth/me`, {
@@ -57,8 +74,15 @@ function SessionGate({ children }: { children: ReactNode }) {
       .then(readIdentity)
       .then((value) => {
         if (!controller.signal.aborted) {
+          if (value) {
+            if (accountDataScope.capture()?.userId !== value.user.id) {
+              accountDataScope.beginSession(value.user.id);
+            }
+          } else {
+            accountDataScope.clear();
+            void refetchSession();
+          }
           setIdentityState({ key: requestKey, value });
-          if (!value) void refetchSession();
         }
       })
       .catch(() => {
@@ -73,6 +97,7 @@ function SessionGate({ children }: { children: ReactNode }) {
   }, [sessionId, requestKey, refetchSession]);
 
   async function signOut() {
+    accountDataScope.clear();
     setBusy(true);
     setActionError("");
     try {
@@ -81,6 +106,7 @@ function SessionGate({ children }: { children: ReactNode }) {
       setIdentityState(null);
     } catch {
       setActionError("Unable to sign out. Please try again.");
+      setRetry((value) => value + 1);
     } finally {
       setBusy(false);
     }
@@ -160,14 +186,19 @@ function SessionGate({ children }: { children: ReactNode }) {
     );
   return (
     <>
-      <header className="auth-account [&_button]:cursor-pointer [&_button]:bg-brand [&_button]:[color:#0d0f12] [&_button]:[border:1px_solid_transparent] [&_button]:rounded-lg [&_button]:p-[12px_18px] [&_button]:text-sm [&_button]:font-semibold [&_button]:min-h-12 [&_button:disabled]:opacity-[0.55] [&_button:disabled]:cursor-not-allowed [&_button:focus-visible]:[outline:3px_solid_#ff6b00] [&_button:focus-visible]:[outline-offset:3px] [&_[role='alert']]:[color:light-dark(#aa2700,_#ffb099)] flex items-center justify-between flex-wrap gap-3 p-[16px_24px] text-sm border-b border-white/10">
+      <header
+        className={`${accountContent ? "md:ml-64" : ""} auth-account[&_button]:cursor-pointer [&_button]:bg-brand [&_button]:[color:#0d0f12] [&_button]:[border:1px_solid_transparent] [&_button]:rounded-lg [&_button]:p-[12px_18px] [&_button]:text-sm [&_button]:font-semibold [&_button]:min-h-12 [&_button:disabled]:opacity-[0.55] [&_button:disabled]:cursor-not-allowed [&_button:focus-visible]:[outline:3px_solid_#ff6b00] [&_button:focus-visible]:[outline-offset:3px] [&_[role='alert']]:[color:light-dark(#aa2700,_#ffb099)] flex items-center justify-between flex-wrap gap-3 p-[16px_24px] text-sm border-b border-white/10`}
+      >
         <span>Signed in as {identity.user.email}</span>
+        <a href="/app/settings" className="text-peach underline">
+          Settings
+        </a>
         <button disabled={busy} onClick={() => void signOut()}>
           Sign out
         </button>
         {actionError && <span role="alert">{actionError}</span>}
       </header>
-      {children}
+      {accountContent ? accountContent(identity) : children}
     </>
   );
 }

@@ -7,7 +7,7 @@ const AuthenticatedApp = lazy(() => import("./AuthenticatedApp"));
 export default function WebEntry() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/") return <LandingPage />;
-  if (path === "/login" || path === "/app") {
+  if (path === "/login" || path === "/app" || path === "/app/settings") {
     return (
       <Suspense
         fallback={

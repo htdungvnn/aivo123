@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readdir, access, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -168,10 +168,38 @@ test(
       let completed = false;
       let failSend = true;
       let failSession = true;
+      let failSignOut = true;
+      let holdSignOut = false;
+      let releaseSignOut;
       let apiRequests = 0;
       let sendCount = 0;
       let lastEmail = "";
       const errors = [];
+      let preferenceVersion = 0;
+      let preferenceValues = {};
+      let failPreferenceSave = false;
+      let invalidPreferenceAck = false;
+      let preferenceWrites = 0;
+      const preferencesSection = () =>
+        preferenceVersion === 0
+          ? {
+              status: "no_data",
+              data: null,
+              completeness: "unknown",
+              updatedAt: null,
+              sourceRevision: null,
+            }
+          : {
+              status: "available",
+              data: {
+                ...preferenceValues,
+                version: preferenceVersion,
+                updatedAt: "2026-12-26T10:00:00.000Z",
+              },
+              completeness: "partial",
+              updatedAt: "2026-12-26T10:00:00.000Z",
+              sourceRevision: String(preferenceVersion),
+            };
       const user = {
         id: "browser-test-user",
         email: "person@example.com",
@@ -189,7 +217,24 @@ test(
         const url = new URL(request.url);
         let status = 200;
         let body = {};
-        if (url.pathname.endsWith("/get-session") && failSession) {
+        if (url.pathname === "/api/preferences") {
+          if (request.method === "PATCH") {
+            preferenceWrites++;
+            const { expectedVersion, ...changes } = JSON.parse(
+              request.postData,
+            );
+            if (failPreferenceSave || expectedVersion !== preferenceVersion) {
+              status = 409;
+              body = {
+                error: { code: "VERSION_CONFLICT", message: "refetch" },
+              };
+            } else {
+              preferenceVersion++;
+              preferenceValues = { ...preferenceValues, ...changes };
+              body = invalidPreferenceAck ? {} : preferencesSection();
+            }
+          } else body = preferencesSection();
+        } else if (url.pathname.endsWith("/get-session") && failSession) {
           status = 503;
           body = { message: "auth not configured" };
         } else if (url.pathname.endsWith("/get-session"))
@@ -238,19 +283,41 @@ test(
           completed = true;
           body = { onboarding: { completed: true } };
         } else if (url.pathname.endsWith("/sign-out")) {
-          signedIn = false;
-          body = { success: true };
+          if (holdSignOut)
+            await new Promise((resolve) => {
+              releaseSignOut = resolve;
+            });
+          if (failSignOut) {
+            status = 503;
+            body = { message: "private provider failure" };
+          } else {
+            signedIn = false;
+            body = { success: true };
+          }
         } else {
           status = 404;
         }
-        await cdp.send("Fetch.fulfillRequest", {
-          requestId,
-          responseCode: status,
-          responseHeaders: [
-            { name: "Content-Type", value: "application/json" },
-          ],
-          body: Buffer.from(JSON.stringify(body)).toString("base64"),
-        });
+        try {
+          await cdp.send("Fetch.fulfillRequest", {
+            requestId,
+            responseCode: status,
+            responseHeaders: [
+              { name: "Content-Type", value: "application/json" },
+            ],
+            body: Buffer.from(JSON.stringify(body)).toString("base64"),
+          });
+        } catch (error) {
+          // Navigation/AbortController can retire a paused read before its fixture ACK.
+          // Never suppress mutation errors or any other protocol/application failure.
+          if (
+            request.method !== "GET" ||
+            !String(error).includes('"Invalid InterceptionId."')
+          ) {
+            errors.push(
+              `Fixture response failed for ${request.method} ${url.pathname}: ${String(error)}`,
+            );
+          }
+        }
       });
       await cdp.send("Runtime.enable");
       await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/*" }] });
@@ -268,6 +335,49 @@ test(
             "Your Personal AI Fitness Coach. Built Around You.",
           ),
         "public Stitch landing page",
+      );
+      const sharedBundle = spawnSync(
+        path.resolve(root, "../api/node_modules/.bin/esbuild"),
+        [
+          path.join(root, "test/shared-runtime.fixture.ts"),
+          "--bundle",
+          "--platform=browser",
+          "--format=esm",
+        ],
+        { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+      );
+      assert.equal(sharedBundle.status, 0, sharedBundle.stderr);
+      assert.deepEqual(
+        await evaluate(`(async () => {
+          const url = URL.createObjectURL(new Blob([${JSON.stringify(sharedBundle.stdout)}], {type:'text/javascript'}));
+          try { return await (await import(url)).verifySharedRuntime(); }
+          finally { URL.revokeObjectURL(url); }
+        })()`),
+        {
+          section: {
+            status: "no_data",
+            data: null,
+            completeness: "unknown",
+            updatedAt: null,
+            sourceRevision: null,
+          },
+          rejectsStringVersion: true,
+          date: "2026-12-26",
+          nutrition: [
+            {
+              date: "2026-12-26",
+              kcal: {
+                total: null,
+                knownSubtotal: 0,
+                knownCount: 1,
+                missingCount: 1,
+                completeness: "partial",
+              },
+            },
+          ],
+          sleepConflicts: [],
+        },
+        "shared contracts, scoped client and timezone helper execute in real Chromium",
       );
       assert.equal(
         apiRequests,
@@ -533,10 +643,240 @@ test(
         async () => (await text()).includes("Signed in as"),
         "session restoration",
       );
+      await cdp.send("Page.navigate", {
+        url: "http://127.0.0.1:5178/app/settings",
+      });
+      await waitFor(
+        async () => (await text()).includes("Profile & Settings"),
+        "authenticated Settings route",
+      );
+      await waitFor(
+        async () => (await text()).includes("No preferences saved"),
+        "explicit no-data preferences",
+      );
+      assert.equal(
+        await evaluate('document.querySelector("#preference-theme").value'),
+        "",
+      );
+      await fill("#preference-timezone", "Not/AZone");
+      await click("Save preferences");
+      await waitFor(
+        async () => (await text()).includes("valid named timezone"),
+        "invalid timezone validation",
+      );
+      assert.equal(preferenceWrites, 0, "invalid inputs do not mutate");
+      await fill("#preference-timezone", "Asia/Ho_Chi_Minh");
+      await click("Save preferences");
+      await waitFor(
+        async () => (await text()).includes("Preferences saved"),
+        "persisted preference ACK",
+      );
+      assert.equal(preferenceValues.timezone, "Asia/Ho_Chi_Minh");
+      assert.equal(
+        preferenceValues.theme,
+        undefined,
+        "no implicit theme default is saved",
+      );
+      failPreferenceSave = true;
+      await fill("#preference-locale", "vi-VN");
+      await click("Save preferences");
+      await waitFor(
+        async () => (await text()).includes("Review latest preferences"),
+        "conflict retains draft",
+      );
+      assert.equal(
+        await evaluate('document.querySelector("#preference-locale").value'),
+        "vi-VN",
+      );
+      const writesAtConflict = preferenceWrites;
+      assert.equal(
+        await evaluate(
+          '[...document.querySelectorAll("button")].find(el=>el.textContent === "Save preferences").disabled',
+        ),
+        true,
+      );
+      await click("Review latest preferences");
+      await waitFor(
+        async () => (await text()).includes("Latest preferences loaded"),
+        "explicit conflict refetch",
+      );
+      assert.equal(
+        preferenceWrites,
+        writesAtConflict,
+        "refetch never replays a mutation",
+      );
+      assert.equal(
+        await evaluate('document.querySelector("#preference-locale").value'),
+        "vi-VN",
+        "refetch preserves user input",
+      );
+      failPreferenceSave = false;
+      await click("Save preferences");
+      await waitFor(
+        async () => (await text()).includes("Preferences saved"),
+        "explicit reviewed save",
+      );
+      invalidPreferenceAck = true;
+      await fill("#preference-locale", "en-GB");
+      await click("Save preferences");
+      await waitFor(
+        async () => (await text()).includes("save result is uncertain"),
+        "invalid ACK requires reconciliation",
+      );
+      const writesAtUncertain = preferenceWrites;
+      invalidPreferenceAck = false;
+      await click("Review latest preferences");
+      await waitFor(
+        async () => (await text()).includes("Latest preferences loaded"),
+        "reconcile persisted owner state",
+      );
+      assert.equal(
+        preferenceWrites,
+        writesAtUncertain,
+        "uncertain save is not replayed",
+      );
+      assert.equal(
+        preferenceValues.locale,
+        "en-GB",
+        "owner may persist even when ACK is invalid",
+      );
+      await cdp.send("Page.reload");
+      await waitFor(
+        async () => (await text()).includes("Saved version 3"),
+        "reload stored preferences",
+      );
+      assert.equal(
+        await evaluate('document.querySelector("#preference-locale").value'),
+        "en-GB",
+      );
+      assert.equal(
+        await evaluate('document.querySelector("#preference-theme").value'),
+        "",
+      );
+      for (const width of [1440, 768, 390, 320]) {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 1000,
+          deviceScaleFactor: 1,
+          mobile: width < 768,
+        });
+        assert(
+          await evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth",
+          ),
+          `settings fits ${width}px`,
+        );
+        if (
+          process.env.AIVO_LANDING_SCREENSHOTS &&
+          [1440, 390].includes(width)
+        ) {
+          const image = await cdp.send("Page.captureScreenshot", {
+            format: "png",
+            captureBeyondViewport: true,
+          });
+          await writeFile(
+            path.join(
+              process.env.AIVO_LANDING_SCREENSHOTS,
+              `settings-${width}.png`,
+            ),
+            Buffer.from(image.data, "base64"),
+          );
+        }
+      }
+      assert((await text()).includes("Email codes only"));
+      assert(!(await text()).includes("Active • Pro"));
+      holdSignOut = true;
+      const writesBeforeSignOut = preferenceWrites;
+      await click("Sign out");
+      await waitFor(() => Boolean(releaseSignOut), "sign-out held pending");
+      await click("Save preferences");
+      await waitFor(
+        async () => (await text()).includes("Your session changed"),
+        "save during logout is handled safely",
+      );
+      assert.equal(
+        preferenceWrites,
+        writesBeforeSignOut,
+        "cleared account scope cannot mutate",
+      );
+      holdSignOut = false;
+      releaseSignOut();
+      await waitFor(
+        async () => (await text()).includes("Unable to sign out"),
+        "pending sign-out failure remains explicit",
+      );
+      await cdp.send("Page.navigate", { url: "http://127.0.0.1:5178/app" });
+      await waitFor(
+        async () => (await text()).includes("Signed in as"),
+        "return to existing app",
+      );
+      assert.equal(
+        await evaluate(`(async () => {
+          const { accountDataScope: scope } = await import('/src/auth/account-data.ts');
+          const token = scope.capture();
+          window.__oldAccountToken = token;
+          scope.accept(token, {kind:'draft',resource:'preferences',date:null,timezone:'UTC',range:null,sourceRevision:null}, 'private draft');
+          return token?.userId;
+        })()`),
+        "browser-test-user",
+        "verified identity establishes the account memory boundary",
+      );
+      await click("Sign out");
+      await waitFor(
+        async () => (await text()).includes("Unable to sign out"),
+        "failed sign-out remains honest",
+      );
+      assert(!(await text()).includes("private provider failure"));
+      failSignOut = false;
+      await waitFor(
+        async () => (await text()).includes("Signed in as"),
+        "verified identity after failed sign-out",
+      );
       await click("Sign out");
       await waitFor(
         async () => (await text()).includes("Welcome back"),
         "logout",
+      );
+      assert.equal(
+        await evaluate(`(async () => {
+        const { accountDataScope: scope } = await import('/src/auth/account-data.ts');
+        return scope.capture() === null && scope.peek({kind:'draft',resource:'preferences',date:null,timezone:'UTC',range:null,sourceRevision:null}) === undefined;
+      })()`),
+        true,
+        "logout clears account reads/drafts",
+      );
+      user.id = "browser-second-user";
+      user.email = "second@example.com";
+      await fill("#auth-email", user.email);
+      await click("Send OTP");
+      await waitFor(
+        async () => (await text()).includes("Check your email"),
+        "second account OTP step",
+      );
+      await fill("#auth-code", "123456");
+      await click("Verify and continue");
+      await waitFor(
+        async () => (await text()).includes("Signed in as second@example.com"),
+        "second account identity",
+      );
+      assert(!(await text()).includes("person@example.com"));
+      assert.equal(
+        await evaluate(`(async () => {
+        const { accountDataScope: scope } = await import('/src/auth/account-data.ts');
+        return scope.capture()?.userId === 'browser-second-user' && !scope.isCurrent(window.__oldAccountToken);
+      })()`),
+        true,
+        "old account generation is rejected after switching",
+      );
+      assert(
+        (await text()).includes("Count is 0"),
+        "old child state does not cross account logout",
+      );
+      signedIn = false;
+      await cdp.send("Page.reload");
+      await waitFor(
+        async () => (await text()).includes("Welcome back"),
+        "expired session returns to OTP after relaunch",
       );
       assert.equal(
         await evaluate('!!document.querySelector(".counter")'),

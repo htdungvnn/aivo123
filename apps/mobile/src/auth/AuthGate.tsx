@@ -31,6 +31,7 @@ import {
 import { ThemedText as BaseThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { accountFetch, authClient, authConfigured } from "./client";
+import { accountDataScope } from "./account-data";
 import { GOOGLE_ICON, FACEBOOK_ICON } from "./social-icons";
 
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -64,14 +65,25 @@ function SessionGate({ children }: { children: ReactNode }) {
     identityFailure?.key === requestKey ? identityFailure.message : actionError;
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    accountDataScope.clear();
+    return () => accountDataScope.clear();
+  }, [sessionId]);
+  useEffect(() => {
     const controller = new AbortController();
     if (!sessionId) return;
     accountFetch("/api/auth/me", { signal: controller.signal })
       .then(readIdentity)
       .then((value) => {
         if (!controller.signal.aborted) {
+          if (value) {
+            if (accountDataScope.capture()?.userId !== value.user.id) {
+              accountDataScope.beginSession(value.user.id);
+            }
+          } else {
+            accountDataScope.clear();
+            void refetchSession();
+          }
           setIdentityState({ key: requestKey, value });
-          if (!value) void refetchSession();
         }
       })
       .catch(() => {
@@ -86,6 +98,7 @@ function SessionGate({ children }: { children: ReactNode }) {
   }, [sessionId, requestKey, refetchSession]);
 
   async function signOut() {
+    accountDataScope.clear();
     setBusy(true);
     setActionError("");
     try {
@@ -94,6 +107,7 @@ function SessionGate({ children }: { children: ReactNode }) {
       setIdentityState(null);
     } catch {
       setActionError("Unable to sign out. Please try again.");
+      setRetry((value) => value + 1);
     } finally {
       setBusy(false);
     }
