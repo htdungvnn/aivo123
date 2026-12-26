@@ -62,6 +62,11 @@ it("publishes only the enabled operations with safe schemas and relative server 
 			"/api/health/onboarding/complete",
 			"/api/meals/logs",
 			"/api/meals/logs/{id}",
+			"/api/tracking",
+			"/api/tracking/water",
+			"/api/tracking/sleep",
+			"/api/tracking/check-ins",
+			"/api/tracking/{id}",
 		].sort(),
 	);
 	expect(document.paths["/api/preferences"].get.security).toEqual([{ cookieAuth: [] }]);
@@ -130,6 +135,31 @@ it("documents the manual meal contract without planner, catalog, AI, or timezone
 	expect(document.components.schemas.MealFoodItemCreate.properties.portionGrams).toEqual({
 		type: ["number", "null"],
 	});
+});
+
+it("documents the tracking contract without client-owned identity or timezone override", async () => {
+	const response = await app.request("https://example.com/api/openapi.json", {}, env);
+	const document = await response.json<typeof openApiDocument>();
+	const paths = [
+		"/api/tracking",
+		"/api/tracking/water",
+		"/api/tracking/sleep",
+		"/api/tracking/check-ins",
+		"/api/tracking/{id}",
+	] as const;
+	for (const path of paths) {
+		expect(document.paths[path]).toBeDefined();
+	}
+	expect(document.tags).toContainEqual({ name: "Tracking" });
+	expect(document.paths["/api/tracking"].get.security).toEqual([{ cookieAuth: [] }]);
+	expect(JSON.stringify(document.paths["/api/tracking"]).toLowerCase()).not.toContain("timezone");
+	expect(document.components.schemas.TrackingWaterCreate.properties.amountMl).toMatchObject({
+		type: "number",
+		minimum: 0,
+	});
+	expect(document.components.schemas.TrackingUpdate.required).toContain("expectedVersion");
+	expect(document.components.schemas.TrackingResponse.properties.correction).toBeDefined();
+	expect(document.paths["/api/tracking/{id}"].patch.responses["409"]).toBeDefined();
 });
 
 it("documents strict explicit preference updates and version concurrency", async () => {

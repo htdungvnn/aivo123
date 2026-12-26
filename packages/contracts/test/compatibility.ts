@@ -6,6 +6,14 @@ import {
   versionedSchema,
 } from "../src/index.js";
 import type { MealLogCreate, MealLogResponse, ReadSection, Versioned } from "../src/index.js";
+import type { CreateTrackingRecord, TrackingRecordResponse, UpdateTrackingRecord } from "../src/index.js";
+
+const trackingCreate: CreateTrackingRecord = { kind: "water", amountMl: 0, note: null, occurredAt: "2026-12-27T08:00:00Z" };
+const trackingUpdate: UpdateTrackingRecord = { id: "record-1", expectedVersion: 1, kind: "water", amountMl: 0, note: null, occurredAt: "2026-12-27T08:00:00Z" };
+const trackingResponse: TrackingRecordResponse = { ...trackingCreate, id: "record-1", recordedAt: "2026-12-27T08:00:00Z", createdAt: "2026-12-27T08:00:00Z", updatedAt: "2026-12-27T08:00:00Z", source: "manual", version: 1, correction: null };
+void trackingCreate;
+void trackingUpdate;
+void trackingResponse;
 
 const schema = createReadSectionSchema(versionedSchema);
 const result: ReadSection<Versioned> = schema.parse({

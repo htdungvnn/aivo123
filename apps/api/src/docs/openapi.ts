@@ -225,6 +225,217 @@ const nutritionSchemas = {
 	},
 } as const;
 
+const trackingInstant = { type: "string", format: "date-time" } as const;
+const trackingErrorResponses = {
+	"401": jsonResponse("Verified session required.", "Error"),
+	"409": jsonResponse("Version or sleep interval conflict.", "Error"),
+	"422": jsonResponse("Invalid tracking values.", "Error"),
+	...failureResponses,
+};
+const trackingFields = {
+	id: { type: "string", minLength: 1 },
+	kind: { type: "string", enum: ["water", "sleep", "check_in"] },
+	occurredAt: trackingInstant,
+	recordedAt: trackingInstant,
+	createdAt: trackingInstant,
+	updatedAt: trackingInstant,
+	source: { type: "string", const: "manual" },
+	version: { type: "integer", minimum: 1 },
+	correction: { type: ["object", "null"] },
+} as const;
+const trackingPaths = {
+	"/api/tracking": {
+		get: {
+			tags: ["Tracking"],
+			operationId: "listTracking",
+			summary: "List live manual tracking records",
+			security: [{ cookieAuth: [] }],
+			parameters: [
+				{
+					name: "kind",
+					in: "query",
+					schema: { type: "string", enum: ["water", "sleep", "check_in"] },
+				},
+				{ name: "from", in: "query", schema: trackingInstant },
+				{ name: "to", in: "query", schema: trackingInstant },
+			],
+			responses: {
+				"200": jsonResponse(
+					"Owner-scoped live records with server-derived reporting dates.",
+					"TrackingListResponse",
+				),
+				...trackingErrorResponses,
+			},
+		},
+	},
+	"/api/tracking/water": {
+		post: {
+			tags: ["Tracking"],
+			operationId: "createWaterTracking",
+			summary: "Create a water actual",
+			security: [{ cookieAuth: [] }],
+			requestBody: requestBody("TrackingWaterCreate"),
+			responses: {
+				"201": jsonResponse("Created water record.", "TrackingResponse"),
+				...trackingErrorResponses,
+			},
+		},
+	},
+	"/api/tracking/sleep": {
+		post: {
+			tags: ["Tracking"],
+			operationId: "createSleepTracking",
+			summary: "Create a sleep actual",
+			security: [{ cookieAuth: [] }],
+			requestBody: requestBody("TrackingSleepCreate"),
+			responses: {
+				"201": jsonResponse("Created sleep record.", "TrackingResponse"),
+				...trackingErrorResponses,
+			},
+		},
+	},
+	"/api/tracking/check-ins": {
+		post: {
+			tags: ["Tracking"],
+			operationId: "createCheckInTracking",
+			summary: "Create an explicit check-in",
+			security: [{ cookieAuth: [] }],
+			requestBody: requestBody("TrackingCheckInCreate"),
+			responses: {
+				"201": jsonResponse("Created check-in record.", "TrackingResponse"),
+				...trackingErrorResponses,
+			},
+		},
+	},
+	"/api/tracking/{id}": {
+		patch: {
+			tags: ["Tracking"],
+			operationId: "updateTracking",
+			summary: "Correct a tracking record",
+			security: [{ cookieAuth: [] }],
+			parameters: [
+				{ name: "id", in: "path", required: true, schema: { type: "string", minLength: 1 } },
+			],
+			requestBody: requestBody("TrackingUpdate"),
+			responses: {
+				"200": jsonResponse("Updated record.", "TrackingResponse"),
+				...trackingErrorResponses,
+			},
+		},
+		delete: {
+			tags: ["Tracking"],
+			operationId: "deleteTracking",
+			summary: "Soft-delete a tracking record",
+			security: [{ cookieAuth: [] }],
+			parameters: [
+				{ name: "id", in: "path", required: true, schema: { type: "string", minLength: 1 } },
+			],
+			requestBody: requestBody("TrackingDelete"),
+			responses: { "204": { description: "Tombstone recorded." }, ...trackingErrorResponses },
+		},
+	},
+} as const;
+const trackingSchemas = {
+	TrackingWaterCreate: {
+		type: "object",
+		additionalProperties: false,
+		required: ["amountMl", "occurredAt"],
+		properties: {
+			kind: { type: "string", const: "water" },
+			amountMl: { type: "number", minimum: 0 },
+			note: { type: ["string", "null"] },
+			occurredAt: trackingInstant,
+		},
+	},
+	TrackingSleepCreate: {
+		type: "object",
+		additionalProperties: false,
+		required: ["startAt", "endAt"],
+		properties: {
+			kind: { type: "string", const: "sleep" },
+			startAt: trackingInstant,
+			endAt: trackingInstant,
+			note: { type: ["string", "null"] },
+		},
+	},
+	TrackingCheckInCreate: {
+		type: "object",
+		additionalProperties: false,
+		required: ["checkInKey", "occurredAt"],
+		properties: {
+			kind: { type: "string", const: "check_in" },
+			checkInKey: { type: "string", minLength: 1 },
+			note: { type: ["string", "null"] },
+			occurredAt: trackingInstant,
+		},
+	},
+	TrackingUpdate: {
+		type: "object",
+		additionalProperties: false,
+		required: ["expectedVersion", "kind"],
+		properties: {
+			id: { type: "string", readOnly: true },
+			expectedVersion: { type: "integer", minimum: 0 },
+			kind: { type: "string", enum: ["water", "sleep", "check_in"] },
+			amountMl: { type: "number", minimum: 0 },
+			checkInKey: { type: "string", minLength: 1 },
+			startAt: trackingInstant,
+			endAt: trackingInstant,
+			occurredAt: trackingInstant,
+			note: { type: ["string", "null"] },
+		},
+	},
+	TrackingDelete: {
+		type: "object",
+		additionalProperties: false,
+		required: ["expectedVersion"],
+		properties: { expectedVersion: { type: "integer", minimum: 0 } },
+	},
+	TrackingResponse: {
+		type: "object",
+		additionalProperties: false,
+		required: [
+			"id",
+			"kind",
+			"occurredAt",
+			"recordedAt",
+			"createdAt",
+			"updatedAt",
+			"source",
+			"version",
+			"correction",
+		],
+		properties: {
+			...trackingFields,
+			amountMl: { type: "number", minimum: 0 },
+			checkInKey: { type: "string" },
+			startAt: trackingInstant,
+			endAt: trackingInstant,
+			note: { type: ["string", "null"] },
+		},
+	},
+	TrackingListResponse: {
+		type: "object",
+		additionalProperties: false,
+		required: ["records"],
+		properties: {
+			records: {
+				type: "array",
+				items: {
+					allOf: [
+						{ $ref: "#/components/schemas/TrackingResponse" },
+						{
+							type: "object",
+							required: ["reportingDate"],
+							properties: { reportingDate: { type: "string", format: "date" } },
+						},
+					],
+				},
+			},
+		},
+	},
+} as const;
+
 export const openApiDocument = {
 	openapi: "3.1.0",
 	info: {
@@ -240,9 +451,11 @@ export const openApiDocument = {
 		{ name: "Onboarding" },
 		{ name: "Preferences" },
 		{ name: "Nutrition" },
+		{ name: "Tracking" },
 	],
 	paths: {
 		...nutritionPaths,
+		...trackingPaths,
 		"/api/preferences": {
 			get: {
 				tags: ["Preferences"],
@@ -460,6 +673,7 @@ export const openApiDocument = {
 		},
 		schemas: {
 			...nutritionSchemas,
+			...trackingSchemas,
 			PreferencesUpdate: {
 				type: "object",
 				additionalProperties: false,
