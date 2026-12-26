@@ -19,6 +19,34 @@ export type {
   HealthProfileSection,
   HealthProfileUpdate,
 } from "./health-profile.ts";
+export {
+  trackingRecordKindSchema,
+  trackingSourceSchema,
+  trackingCorrectionSchema,
+  waterActualSchema,
+  sleepActualSchema,
+  checkInActualSchema,
+  trackingRecordSchema,
+  trackingListQuerySchema,
+  createTrackingRecordSchema,
+  updateTrackingRecordSchema,
+  deleteTrackingRecordSchema,
+  trackingRecordResponseSchema,
+  trackingRevisionSnapshotSchema,
+} from "./tracking.ts";
+export type {
+  TrackingRecordKind,
+  TrackingSource,
+  TrackingCorrection,
+  WaterActual,
+  SleepActual,
+  CheckInActual,
+  TrackingRecord,
+  TrackingRecordResponse,
+  TrackingListQuery,
+  CreateTrackingRecord,
+  UpdateTrackingRecord,
+} from "./tracking.ts";
 
 export const readStatusSchema = z.enum(["available", "no_data", "unavailable"]);
 export const completenessSchema = z.enum(["complete", "partial", "unknown"]);

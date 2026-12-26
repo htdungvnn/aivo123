@@ -60,6 +60,11 @@ it("publishes only the enabled operations with safe schemas and relative server 
 			"/api/health/profile",
 			"/api/health/onboarding",
 			"/api/health/onboarding/complete",
+			"/api/tracking",
+			"/api/tracking/water",
+			"/api/tracking/sleep",
+			"/api/tracking/check-ins",
+			"/api/tracking/{id}",
 		].sort(),
 	);
 	expect(document.paths["/api/preferences"].get.security).toEqual([{ cookieAuth: [] }]);
@@ -108,6 +113,46 @@ it("resolves every published local reference, including nested response schemas"
 		}
 		expect(target, `Unresolved reference: ${reference}`).toBeDefined();
 	}
+});
+
+it("documents the tracking contract without client-owned identity or timezone override", async () => {
+	const response = await app.request("https://example.com/api/openapi.json", {}, env);
+	const document = await response.json<typeof openApiDocument>();
+	const paths = [
+		"/api/tracking",
+		"/api/tracking/water",
+		"/api/tracking/sleep",
+		"/api/tracking/check-ins",
+		"/api/tracking/{id}",
+	] as const;
+	for (const path of paths) {
+		expect(document.paths[path]).toBeDefined();
+	}
+	expect(document.tags).toContainEqual({ name: "Tracking" });
+	expect(document.paths["/api/tracking"].get.security).toEqual([{ cookieAuth: [] }]);
+	expect(
+		document.paths["/api/tracking"].get.parameters.map((parameter) => parameter.name).sort(),
+	).toEqual(["from", "kind", "to"]);
+	expect(JSON.stringify(document.paths["/api/tracking"]).toLowerCase()).not.toContain("timezone");
+	expect(document.components.schemas.TrackingWaterCreate.properties.amountMl).toMatchObject({
+		type: "number",
+		minimum: 0,
+	});
+	expect(document.components.schemas.TrackingSleepCreate.properties).not.toHaveProperty(
+		"occurredAt",
+	);
+	expect(document.components.schemas.TrackingUpdate.required).toContain("expectedVersion");
+	expect(document.components.schemas.TrackingWaterCreate.properties).not.toHaveProperty("userId");
+	expect(document.components.schemas.TrackingResponse.properties.correction).toBeDefined();
+	expect(document.components.schemas.TrackingResponse.required).toContain("kind");
+	expect(document.components.schemas.TrackingResponse.properties.kind).toMatchObject({
+		type: "string",
+		enum: ["water", "sleep", "check_in"],
+	});
+	expect(document.components.schemas.TrackingResponse.properties).not.toHaveProperty("deletedAt");
+	expect(document.paths["/api/tracking/{id}"].patch.responses["409"]).toBeDefined();
+	expect(document.paths["/api/tracking/sleep"].post.responses["409"]).toBeDefined();
+	expect(document.paths["/api/tracking/water"].post.responses["422"]).toBeDefined();
 });
 
 it("documents strict explicit preference updates and version concurrency", async () => {

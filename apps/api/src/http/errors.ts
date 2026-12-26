@@ -7,6 +7,10 @@ const applicationErrors = {
 		status: 409,
 		message: "The record changed. Refetch and review before trying again.",
 	},
+	TRACKING_INTERVAL_CONFLICT: {
+		status: 409,
+		message: "The tracking interval conflicts with an existing record.",
+	},
 	IDEMPOTENCY_CONFLICT: {
 		status: 409,
 		message: "This request key was already used for a different operation payload.",
