@@ -346,7 +346,11 @@ test(
         ],
         { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
       );
-      assert.equal(sharedBundle.status, 0, sharedBundle.stderr);
+      assert.equal(
+        sharedBundle.status,
+        0,
+        String(sharedBundle.error?.message ?? sharedBundle.stderr ?? "esbuild failed"),
+      );
       assert.deepEqual(
         await evaluate(`(async () => {
           const url = URL.createObjectURL(new Blob([${JSON.stringify(sharedBundle.stdout)}], {type:'text/javascript'}));
