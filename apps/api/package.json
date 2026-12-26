@@ -20,14 +20,14 @@
 		"swagger-ui-dist": "^5.36.0"
 	},
 	"devDependencies": {
-		"@cloudflare/oxlint-config": "0.3.0",
+		"@cloudflare/oxlint-config": "0.4.0",
 		"@cloudflare/vite-plugin": "^2.0.0",
 		"@cloudflare/vitest-plugin": "^1.8.3",
 		"@types/node": "^26.6.12",
 		"cf": "^1.4.0",
 		"typescript": "^7.0.2",
 		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
-		"vite-plus": "1.10.0",
+		"vite-plus": "1.11.1",
 		"vitest": "5.1.2"
 	},
 	"engines": {
