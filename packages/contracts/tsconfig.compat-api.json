@@ -1,0 +1,14 @@
+{
+  "extends": "../../apps/api/tsconfig.json",
+  "compilerOptions": {
+    "types": ["../../apps/api/node_modules/@types/node"],
+    "incremental": false
+  },
+  "include": [
+    "src",
+    "test/compatibility.ts",
+    "../../apps/api/.cloudflare/types/index.d.ts",
+    "../../apps/api/src/raw.d.ts"
+  ],
+  "exclude": []
+}

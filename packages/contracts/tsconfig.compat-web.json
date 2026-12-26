@@ -1,0 +1,9 @@
+{
+  "extends": "../../apps/web/tsconfig.app.json",
+  "compilerOptions": {
+    "incremental": false,
+    "types": ["../../apps/web/node_modules/vite/client"]
+  },
+  "include": ["src", "test/compatibility.ts"],
+  "exclude": []
+}
